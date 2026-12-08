@@ -8,7 +8,17 @@ const fs = require('fs');
 const os = require('os');
 
 const WORKDIR = path.join(os.homedir(), '.yt-slides-app');
-fs.mkdirSync(path.join(WORKDIR, 'media'), { recursive: true });
+fs.mkdirSync(WORKDIR, { recursive: true, mode: 0o700 });
+fs.mkdirSync(path.join(WORKDIR, 'media'), { recursive: true, mode: 0o700 });
+
+function validHttpUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
 
 // Resolve the Python executable to an ABSOLUTE PATH.
 // Windows: spawn() without shell doesn't resolve PATH for .bat/.cmd shims
@@ -57,6 +67,18 @@ function createWindow() {
       // Required so the <webview> tag works in the renderer
       webviewTag: true,
     },
+  });
+
+  // Lock down any attached <webview> so renderer content cannot enable Node or custom preloads.
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    delete webPreferences.preloadURL;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    if (!/^https:\/\/([a-z0-9-]+\.)*google\.com(\/|$)/i.test(params.src || '')) {
+      event.preventDefault();
+    }
   });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer.html'));
@@ -136,12 +158,14 @@ ipcMain.handle('save-moments', async (_evt, moments) => {
 
 // Download video + cut GIFs and screenshots.
 ipcMain.handle('extract-media', async (_evt, youtubeUrl) => {
-  return runPython('extract.py', [youtubeUrl], 'extract-progress');
+  if (!validHttpUrl(youtubeUrl)) throw new Error('Invalid video URL: expected an http(s) URL.');
+  return runPython('extract.py', [String(youtubeUrl).trim()], 'extract-progress');
 });
 
 // Auto-pick moments via yt-dlp (transcript) + claude -p.
 ipcMain.handle('auto-pick-moments', async (_evt, { url, title, channel, n, minDur, maxDur }) => {
-  const argv = [url, '--n', String(n || 6)];
+  if (!validHttpUrl(url)) throw new Error('Invalid video URL: expected an http(s) URL.');
+  const argv = [String(url).trim(), '--n', String(n || 6)];
   if (minDur) argv.push('--min-dur', String(minDur));
   if (maxDur) argv.push('--max-dur', String(maxDur));
   if (title) argv.push('--title', title);
@@ -179,7 +203,9 @@ ipcMain.handle('build-deck', async (_evt, { title, youtubeUrl }) => {
 
 // Show file in OS file manager
 ipcMain.handle('reveal-file', async (_evt, filePath) => {
-  shell.showItemInFolder(filePath);
+  if (typeof filePath === 'string' && filePath.toLowerCase().endsWith('.pptx') && fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+  }
 });
 
 // Report on environment so the renderer can show setup warnings up-front.
@@ -196,6 +222,7 @@ ipcMain.handle('check-env', async () => ({
 // Returns null on any failure (private video, bad URL, network) — caller
 // should fall back gracefully rather than blocking the user.
 ipcMain.handle('fetch-video-metadata', async (_evt, youtubeUrl) => {
+  if (!validHttpUrl(youtubeUrl)) return null;
   try {
     const endpoint = 'https://www.youtube.com/oembed?url='
       + encodeURIComponent(youtubeUrl) + '&format=json';

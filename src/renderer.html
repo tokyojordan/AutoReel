@@ -595,22 +595,23 @@ Return ONLY a JSON array, no markdown fences:
     // and written into the deck as speaker notes by build.py.
     tr.dataset.notes = data.notes || '';
     tr.innerHTML = `
-      <td><input class="ts-input" data-field="start"
-                 placeholder="0:00" value="${data.start || ''}"></td>
-      <td><input class="ts-input" data-field="end"
-                 placeholder="0:05" value="${data.end || ''}"></td>
-      <td><div class="frame-toggle" data-field="frame" data-value="${frame}"
+      <td><input class="ts-input" data-field="start" placeholder="0:00"></td>
+      <td><input class="ts-input" data-field="end" placeholder="0:05"></td>
+      <td><div class="frame-toggle" data-field="frame"
                title="Which frame to use for the screenshot">
             <button type="button" data-frame="start" title="Start of clip">S</button>
             <button type="button" data-frame="middle" title="Middle of clip">M</button>
             <button type="button" data-frame="end" title="End of clip">E</button>
           </div></td>
-      <td><input data-field="title"
-                 placeholder="Slide title" value="${(data.title || '').replace(/"/g, '&quot;')}"></td>
-      <td><textarea data-field="description"
-                    placeholder="What happens here">${data.description || ''}</textarea></td>
+      <td><input data-field="title" placeholder="Slide title"></td>
+      <td><textarea data-field="description" placeholder="What happens here"></textarea></td>
       <td><button class="delete-btn" title="Delete row">×</button></td>
     `;
+    tr.querySelector('[data-field="start"]').value = String(data.start ?? '');
+    tr.querySelector('[data-field="end"]').value = String(data.end ?? '');
+    tr.querySelector('[data-field="frame"]').dataset.value = frame;
+    tr.querySelector('[data-field="title"]').value = String(data.title ?? '');
+    tr.querySelector('[data-field="description"]').value = String(data.description ?? '');
     tbody.appendChild(tr);
 
     tr.querySelector('.delete-btn').onclick = () => { tr.remove(); updateState(); };
@@ -786,11 +787,11 @@ Return ONLY a JSON array, no markdown fences:
         <div class="moment-card-media">
           <div>
             <div class="label">GIF</div>
-            ${m.gif ? `<img src="file:///${m.gif}" alt="GIF">` : '<div class="missing">no gif</div>'}
+            ${m.gif ? `<img src="file:///${esc(encodeURI(m.gif))}" alt="GIF">` : '<div class="missing">no gif</div>'}
           </div>
           <div>
             <div class="label">Frame</div>
-            ${m.png ? `<img src="file:///${m.png}" alt="frame">` : '<div class="missing">no frame</div>'}
+            ${m.png ? `<img src="file:///${esc(encodeURI(m.png))}" alt="frame">` : '<div class="missing">no frame</div>'}
           </div>
         </div>
       </div>

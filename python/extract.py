@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 # Resolved absolute paths from the Electron main process.
@@ -33,6 +34,14 @@ def parse_ts(ts):
     raise ValueError(f"Bad timestamp: {ts}")
 
 
+def check_url(url):
+    url = (url or "").strip()
+    parts = urlsplit(url)
+    if url.startswith("-") or parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError("Invalid video URL: expected an http(s) URL.")
+    return url
+
+
 def get_video_id_and_title(url):
     """Resolve a URL to its (video_id, title) via yt-dlp without downloading.
     Used to build a stable per-video filename so cached files aren't reused
@@ -41,7 +50,7 @@ def get_video_id_and_title(url):
         YTDLP, "--skip-download", "--no-warnings",
         "--print", "%(id)s",
         "--print", "%(title)s",
-        url,
+        "--", url,
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if res.returncode != 0:
@@ -69,7 +78,7 @@ def download(url, out_path):
         "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
         "--merge-output-format", "mp4",
         "-o", str(out_path),
-        url,
+        "--", url,
     ]
     subprocess.run(cmd, check=True)
 
@@ -102,15 +111,20 @@ def gif(video, start, end, out, width=480, fps=12):
 
 
 def main():
-    youtube_url = sys.argv[1]
+    try:
+        youtube_url = check_url(sys.argv[1])
+    except (IndexError, ValueError) as exc:
+        emit({"type": "log", "message": f"ERROR: {exc}"})
+        sys.exit(1)
     workdir = Path(os.environ["WORKDIR"])
+    workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
     media_dir = workdir / "media"
 
     # Clear stale media so previews don't show old runs
     if media_dir.exists():
         for f in media_dir.glob("moment_*"):
             f.unlink()
-    media_dir.mkdir(parents=True, exist_ok=True)
+    media_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     moments = json.loads((workdir / "moments.json").read_text())
 

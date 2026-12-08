@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 YTDLP = os.environ.get("YTDLP_PATH", "yt-dlp")
@@ -30,6 +31,14 @@ def emit(event):
     print(json.dumps(event), flush=True)
 
 
+def check_url(url):
+    url = (url or "").strip()
+    parts = urlsplit(url)
+    if url.startswith("-") or parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError("Invalid video URL: expected an http(s) URL.")
+    return url
+
+
 def probe_caption_langs(url):
     """Return (subtitles, automatic_captions) dicts keyed by language code.
 
@@ -38,7 +47,7 @@ def probe_caption_langs(url):
     Returns empty dicts if the probe fails (caller falls back to a direct
     English attempt).
     """
-    cmd = [YTDLP, "-J", "--skip-download", "--no-warnings", url]
+    cmd = [YTDLP, "-J", "--skip-download", "--no-warnings", "--", url]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     if res.returncode != 0:
         return {}, {}
@@ -91,7 +100,7 @@ def fetch_subs(url, workdir):
         "--write-subs", "--write-auto-subs", "--skip-download",
         "--sub-format", "vtt", "--sub-lang", lang,
         "-o", out_template,
-        url,
+        "--", url,
     ]
     emit({"type": "log", "message": f"Fetching transcript via yt-dlp (lang={lang})…"})
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
@@ -219,14 +228,19 @@ def main():
     parser.add_argument("--title", default="")
     parser.add_argument("--channel", default="")
     args = parser.parse_args()
+    try:
+        video_url = check_url(args.url)
+    except ValueError as e:
+        emit({"type": "log", "message": f"ERROR: {e}"})
+        sys.exit(1)
 
     workdir = Path(os.environ["WORKDIR"])
-    workdir.mkdir(parents=True, exist_ok=True)
+    workdir.mkdir(mode=0o700, parents=True, exist_ok=True)
     for f in workdir.glob("transcript*.vtt"):
         f.unlink()
 
     try:
-        vtt = fetch_subs(args.url, workdir)
+        vtt = fetch_subs(video_url, workdir)
     except Exception as e:
         emit({"type": "log", "message": f"ERROR: {e}"})
         sys.exit(1)
@@ -238,7 +252,7 @@ def main():
     emit({"type": "log", "message": f"Parsed {len(cues)} transcript lines."})
 
     prompt = build_prompt(
-        args.url, args.title, args.channel,
+        video_url, args.title, args.channel,
         args.n, args.min_dur, args.max_dur, cues,
     )
 
